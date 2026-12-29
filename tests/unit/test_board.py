@@ -6,15 +6,66 @@ Created on Sat Jan  1 13:28:41 2022
 @author: richa
 """
 import itertools
+from unittest.mock import Mock
 
 import pytest
 
-from chess_ng.board import Board
+from chess_ng.board import BitBoard, Board
+from chess_ng.fen import load_fen_notation
+from chess_ng.game import Game, GameParams
 from chess_ng.piece import Pawn, Piece, Bishop
 from chess_ng.util import convert_str
 from chess_ng.algorithm import ReversibleMove
 
 #pylint: disable=missing-function-docstring
+@pytest.mark.parametrize("board_type", [Board, BitBoard])
+@pytest.mark.parametrize(
+    "rank, expected",
+    [
+        ("8", True),
+        ("N7", True),
+        ("7b", True),
+        ("B1b1B3", True),
+        ("Bb6", False),
+        ("NN6", False),
+        ("N1b5", False),
+        ("p7", False),
+        ("R7", False),
+        ("q7", False),
+    ],
+)
+def test_insufficient_material(board_type, rank, expected):
+    teams, _ = load_fen_notation(f"7k/8/8/8/{rank}/8/8/K7 w")
+    board = board_type([p for team in teams.values() for p in team.pieces])
+    assert board.is_draw() is expected
+
+
+def test_bare_kings_stop_before_search():
+    teams, _ = load_fen_notation("7k/8/8/8/8/8/8/K7 b")
+    game = Game(teams, Mock())
+    assert game.is_over
+    assert game.run_team(GameParams()) is None
+    game.minimax.run.assert_not_called()
+    assert game.is_draw and game.winner is None
+    assert list(game.consume_messages()) == ["Draw by insufficient material."]
+
+
+def test_player_captures_last_rook():
+    teams, _ = load_fen_notation("7k/8/8/8/8/8/r7/K7 w")
+    game = Game(teams, Mock())
+    game.run_player("a1", "a2")
+    assert game.is_draw and game.winner is None
+
+
+def test_engine_captures_last_rook():
+    teams, _ = load_fen_notation("7k/7R/8/8/8/8/8/K7 b")
+    game = Game(teams, Mock())
+    king = game.team.pieces[0]
+    game.minimax.run.return_value = (0, (king, Mock(position=convert_str("h7"))))
+    assert game.run_team(GameParams()) is not None
+    assert game.is_draw and game.winner is None
+
+
 def test_board_len():
     piece = Pawn(direction=-1, position="a2", representation="o1")
     piece2 = Pawn(direction=-1, position="b5", representation="o2")

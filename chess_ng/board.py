@@ -7,13 +7,33 @@ Created on Mon Feb  8 15:19:32 2021
 import itertools
 import re
 from functools import lru_cache
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 from colorama import Back, Fore, Style  # type: ignore
 
-from chess_ng.consts import WHITE
+from chess_ng.consts import BISHOP, KING, KNIGHT, WHITE
 from chess_ng.interfaces import Piece
 from chess_ng.piece import Pawn
+
+
+def _insufficient_material(pieces: Iterable[Tuple[Tuple[int, int], str]]) -> bool:
+    """Recognize positions where neither side has material to give mate."""
+    kings = 0
+    knight = False
+    bishop_color = None
+    for (x, y), symbol in pieces:
+        if symbol == KING:
+            kings += 1
+        elif symbol == KNIGHT and not knight and bishop_color is None:
+            knight = True
+        elif symbol == BISHOP and not knight:
+            color = (x + y) % 2
+            if bishop_color is not None and bishop_color != color:
+                return False
+            bishop_color = color
+        else:
+            return False
+    return kings == 2
 
 
 class Board:
@@ -152,9 +172,21 @@ class Board:
                 return False
         return True
 
+    def is_draw_by_insufficient_material(self) -> bool:
+        """Check the current squares, including temporary moves during search."""
+        return _insufficient_material(
+            (pos, piece.representation[0])
+            for pos, piece in self._squares.items()
+            if piece is not None
+        )
+
     def is_draw(self) -> bool:
-        """Returns True if draw by repetition or draw by 50 moves rule"""
-        return self.is_draw_by_repetition() or self.is_draw_by_fifty_moves()
+        """Check repetition, the 50 move rule and insufficient material."""
+        return (
+            self.is_draw_by_repetition()
+            or self.is_draw_by_fifty_moves()
+            or self.is_draw_by_insufficient_material()
+        )
 
 
 class BitBoard:
@@ -317,6 +349,15 @@ class BitBoard:
         """Returns True if there has been 50 moves without a pawn move or capture"""
         return Board.is_draw_by_fifty_moves(self)  # type: ignore
 
+    def is_draw_by_insufficient_material(self) -> bool:
+        """Decode piece types without the team bit."""
+        symbols = {v: k for k, v in self._BIT_REPRESENTATIONS.items()}
+        return _insufficient_material(
+            (pos, symbols[value & (self._TEAM_BITMASK - 1)])
+            for pos in self._squares
+            if (value := self[pos]) is not None
+        )
+
     def is_draw(self) -> bool:
-        """Returns True if draw by repetition or draw by 50 moves rule"""
+        """Check repetition, the 50 move rule and insufficient material."""
         return Board.is_draw(self)  # type: ignore

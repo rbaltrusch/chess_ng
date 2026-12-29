@@ -52,6 +52,7 @@ class Game:
         self.is_draw = False
         self.previously_moved = BLACK
         self._messages: List[str] = []
+        self._check_material_draw()
 
     @classmethod
     def create_default(cls) -> Game:
@@ -72,6 +73,15 @@ class Game:
             yield message
         self._messages.clear()
 
+    def _check_material_draw(self) -> bool:
+        """End the game as soon as neither side has mating material."""
+        if not self.board.is_draw_by_insufficient_material():
+            return False
+        if not self.is_draw:
+            self.message("Draw by insufficient material.")
+            self.is_draw = True
+        return True
+
     def run_team(
         self, params: GameParams
     ) -> Optional[Tuple[Piece, Position, Position]]:
@@ -82,6 +92,9 @@ class Game:
         """
         enemy = self.player_team
         team = self.team
+
+        if self._check_material_draw():
+            return None
 
         is_in_check = team.in_check(self.board, enemy.pieces)
         moves = team.compute_valid_moves(self.board, enemy.pieces)
@@ -131,6 +144,8 @@ class Game:
         source_pos = piece_.position
         self.board.move_piece_and_capture(move.position, piece_, enemy.pieces)
         self.previously_moved = team.representation
+        if self._check_material_draw():
+            return piece_, source_pos, piece_.position
 
         if enemy.in_check(self.board, team.pieces):
             moves = enemy.compute_valid_moves(self.board, team.pieces)
@@ -170,6 +185,7 @@ class Game:
                 piece_, destination_pos = result
         self.board.move_piece_and_capture(destination_pos, piece_, self.team.pieces)
         self.previously_moved = self.player
+        self._check_material_draw()
         return piece_
 
     def _compute_castling_moves(
