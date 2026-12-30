@@ -121,10 +121,11 @@ class InitialPawnMove:
 
     def compute_valid_moves(self, board: Board, piece: Piece) -> List[Move]:
         """Computes all valid moves that can be made from the passed position"""
-        if len(piece.position_history):
-            return []
         x, y = piece.position
         dir_ = self.direction
+        # A pawn loaded from FEN has no history, even away from its home rank.
+        if piece.position_history or y != (board.size - 2 if dir_ == -1 else 1):
+            return []
 
         def empty(y_: int):
             pos = (x, y + y_ * dir_)

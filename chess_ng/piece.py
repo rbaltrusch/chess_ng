@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import math
-from typing import Dict, List, Sequence, Tuple, Union
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 from chess_ng import move
 from chess_ng.consts import BISHOP, KING, KNIGHT, PAWN, QUEEN, ROOK
@@ -87,24 +87,52 @@ class Piece:
 class Pawn(Piece):
     """Pawn class. Contains all the pawn moves"""
 
+    PROMOTIONS: Dict[str, Sequence[MoveInterface]] = {
+        QUEEN: (move.RookMove(), move.BishopMove()),
+        ROOK: (move.RookMove(),),
+        BISHOP: (move.BishopMove(),),
+        KNIGHT: (move.KnightMove(),),
+    }
+
     def __init__(self, direction: Direction, position: Position, representation: str):
         self._unpromoted_moves: Sequence[MoveInterface] = [
             move.InitialPawnMove(direction),
             move.PawnMove(direction),
             move.PawnCapture(direction),
         ]
-        self._promoted_moves = [move.RookMove(), move.BishopMove()]
         self.promoted = False
         self.direction = direction
         super().__init__(self._unpromoted_moves, position, representation)
 
+    def promotion_rank(self, size: int) -> int:
+        """Return the last rank in the direction of travel."""
+        return 0 if self.direction == -1 else size - 1
+
+    def set_promotion(self, symbol: Optional[str]):
+        """Change movement and representation together; None undoes promotion."""
+        if symbol is None:
+            self._moves = self._unpromoted_moves
+        else:
+            self._moves = self.PROMOTIONS[symbol]
+        self.promoted = symbol is not None
+        self.representation = f"{symbol or PAWN}{self.team}"
+
     def update(self, board: Board):
-        self._update_promotion(board)
+        # Coordinate-only moves and pawns placed on the last rank default to a queen.
+        if not self.promoted and self.position[1] == self.promotion_rank(board.size):
+            self.set_promotion(QUEEN)
 
     def compute_valid_moves(self, board: Board) -> List[Move]:
-        """Returns a list of squares that the piece can move to or capture at"""
-        self._update_promotion(board)
-        return super().compute_valid_moves(board)
+        """Offer each promotion for both advances and captures on the last rank."""
+        self.update(board)
+        moves = super().compute_valid_moves(board)
+        if self.promoted or self.position[1] + self.direction != self.promotion_rank(board.size):
+            return moves
+        return [
+            Move(candidate.position, candidate.can_capture, symbol)
+            for candidate in moves
+            for symbol in self.PROMOTIONS
+        ]
 
     def can_capture_at(self, board: Board, position: Tuple[int, int]) -> bool:
         """Returns true if this piece can move to the specified position"""
@@ -112,18 +140,6 @@ class Pawn(Piece):
         if not self.promoted and abs(position[1] - self.position[1]) > 1:
             return False
         return super().can_capture_at(board, position)
-
-    def _update_promotion(self, board: Board):
-        target_y = 0 if self.direction == -1 else board.size - 1
-        if target_y in (y for _, y in self.position_history + [self.position]):
-            self.promoted = True
-            self._moves = self._promoted_moves
-        else:
-            self.promoted = False
-            self._moves = self._unpromoted_moves
-        self.representation = (
-            f"{QUEEN}{self.team}" if self.promoted else f"{PAWN}{self.team}"
-        )
 
 
 class Knight(Piece):

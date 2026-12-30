@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Game module"""
 
 from __future__ import annotations
@@ -9,12 +10,12 @@ from typing import Callable, Dict, Iterable, List, Optional, Tuple
 from chess_ng import hashing
 from chess_ng.algorithm import Minimax, evaluate_length
 from chess_ng.board import Board
-from chess_ng.consts import BLACK, STARTING_FEN, WHITE
+from chess_ng.consts import BLACK, QUEEN, STARTING_FEN, WHITE
 from chess_ng.fen import load_fen_notation
 from chess_ng.interfaces import Piece
-from chess_ng.piece import King, Position, Rook
+from chess_ng.piece import King, Pawn, Position, Rook
 from chess_ng.team import Team
-from chess_ng.util import convert, convert_str
+from chess_ng.util import Move, convert, convert_str
 
 
 class ChessPositionError(Exception):
@@ -129,7 +130,7 @@ class Game:
             return None
 
         source_pos = piece_.position
-        self.board.move_piece_and_capture(move.position, piece_, enemy.pieces)
+        self.board.move_piece_and_capture(move, piece_, enemy.pieces)
         self.previously_moved = team.representation
 
         if enemy.in_check(self.board, team.pieces):
@@ -142,24 +143,33 @@ class Game:
         return piece_, source_pos, piece_.position
 
     def run_player(self, source_square: str, dest_square: str) -> Piece:
-        """Takes a source and destination square e.g. a2 a4 moves the piece
-        that is currently on a2 to a4 if it is a valid move. Raises a ChessPositionError
-        for invalid moves. Returns the piece that was moved.
+        """Move between squares, optionally specifying a promotion (e.g. a7 a8=N).
+
+        Omitting the suffix promotes to a queen. Raise ChessPositionError for
+        invalid moves and return the moved piece otherwise.
         """
         source_pos = self._get_source_position(source_square)
-        destination_pos = self._get_destination_position(dest_square)
+        square, separator, symbol = dest_square.partition("=")
+        destination_pos = self._get_destination_position(square)
         piece_ = self.get_piece(source_pos, self.player_team.pieces)
+        if separator and symbol.upper() not in Pawn.PROMOTIONS:
+            raise ChessPositionError("Promotion must be Q, R, B or N.")
 
-        # check valid move
-        moves = piece_.compute_valid_moves(self.board)
-        filtered_moves = [move for move in moves if move.position == destination_pos]
+        promotions = (symbol.upper(),) if separator else (None, QUEEN)
+        move = next(
+            (
+                candidate
+                for candidate in piece_.compute_valid_moves(self.board)
+                if candidate.position == destination_pos and candidate.promotion in promotions
+            ),
+            None,
+        )
         castling_moves = self._compute_castling_moves(piece_, source_pos)
-        if not filtered_moves and not castling_moves:
+        if move is None and (separator or not castling_moves):
             raise ChessPositionError(f"{piece_} cannot move to {dest_square}!")
 
-        # check if in check
         valid_moves = self.player_team.compute_valid_moves(self.board, self.team.pieces)
-        if not castling_moves and not (piece_, filtered_moves[0]) in valid_moves:
+        if not castling_moves and (piece_, move) not in valid_moves:
             raise ChessPositionError(
                 f"Player is in check! {piece_} cannot move to {dest_square}."
             )
@@ -168,7 +178,9 @@ class Game:
             result = self._handle_castling(piece_, source_pos, destination_pos)
             if result is not None:
                 piece_, destination_pos = result
-        self.board.move_piece_and_capture(destination_pos, piece_, self.team.pieces)
+        self.board.move_piece_and_capture(
+            move or Move(destination_pos), piece_, self.team.pieces
+        )
         self.previously_moved = self.player
         return piece_
 
@@ -238,11 +250,12 @@ class Game:
         for the piece on that square.
         """
         source_pos = self._get_source_position(source_square)
-        piece_ = self.board[source_pos]
-        if piece_ is None:
-            raise ChessPositionError("The specified square does not contain a piece!")
+        piece_ = self.get_piece(
+            source_pos, (p for team in self.teams.values() for p in team.pieces)
+        )
         return piece_, [
-            convert(move.position) for move in piece_.compute_valid_moves(self.board)
+            convert(move.position) + (f"={move.promotion}" if move.promotion else "")
+            for move in piece_.compute_valid_moves(self.board)
         ]
 
     def show_piece(self, source_square: str) -> Piece:

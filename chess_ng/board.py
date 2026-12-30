@@ -14,6 +14,24 @@ from colorama import Back, Fore, Style  # type: ignore
 from chess_ng.consts import WHITE
 from chess_ng.interfaces import Piece
 from chess_ng.piece import Pawn
+from chess_ng.util import Move, MoveTarget
+
+
+def _prepare_move(piece: Piece, target: MoveTarget, size: int) -> Tuple[int, int]:
+    """Resolve a move to a square, applying any explicit promotion before capture."""
+    if not isinstance(target, Move):
+        return target
+    if target.promotion is not None:
+        if (
+            not isinstance(piece, Pawn)
+            or piece.promoted
+            or target.position[1] != piece.promotion_rank(size)
+            or piece.position[1] + piece.direction != target.position[1]
+            or target.promotion not in Pawn.PROMOTIONS
+        ):
+            raise ValueError("Invalid pawn promotion")
+        piece.set_promotion(target.promotion)
+    return target.position
 
 
 class Board:
@@ -77,12 +95,13 @@ class Board:
 
     def move_piece_and_capture(
         self,
-        position: Tuple[int, int],
+        position: MoveTarget,
         piece: Piece,
         enemy_pieces: List[Piece],
         log: bool = True,
     ) -> Optional[Piece]:
         """Moves piece to position on the board. Captures enemy if there is one"""
+        position = _prepare_move(piece, position, self.size)
         captured_piece = None
         was_capture = False
         if not self.is_empty_at(position) and self[position] in enemy_pieces:
@@ -95,11 +114,12 @@ class Board:
     def move_piece(
         self,
         piece: Piece,
-        position: Tuple[int, int],
+        position: MoveTarget,
         capture: bool = False,
         log: bool = True,
     ) -> None:
         """Moves the passed piece from the current position to the passed position"""
+        position = _prepare_move(piece, position, self.size)
         self._pop(piece.position)
         piece.move_to(position, log=log)
         self[piece.position] = piece
@@ -252,12 +272,13 @@ class BitBoard:
 
     def move_piece_and_capture(
         self,
-        position: Tuple[int, int],
+        position: MoveTarget,
         piece: Piece,
         enemy_pieces: List[Piece],
         log: bool = True,
     ):
         """Moves piece to position on the board. Captures enemy if there is one"""
+        position = _prepare_move(piece, position, self.size)
         captured_piece = None
         was_capture = False
         if not self.is_empty_at(position):
@@ -265,20 +286,22 @@ class BitBoard:
             capturable = [x for x in enemy_pieces if x.position == position]
             if capturable:
                 captured_piece = capturable[0]
+                captured_piece.captured = True
                 enemy_pieces.remove(captured_piece)
                 was_capture = True
         self.move_piece(piece, position, was_capture, log=log)
         return captured_piece
 
     def move_piece(
-        self, piece: Piece, position: Tuple[int, int], capture: bool, log: bool = True
+        self, piece: Piece, position: MoveTarget, capture: bool = False, log: bool = True
     ) -> None:
         """Moves the passed piece from the current position to the passed position"""
+        position = _prepare_move(piece, position, self.size)
         self._pop(piece.position)
         piece.move_to(position, log=log)
+        piece.update(self)  # type: ignore
         self[piece.position] = piece
         self.move_history.append((piece, position, capture))
-        piece.update(self)  # type: ignore
 
     def capture_at(self, position: Tuple[int, int], log: bool = True) -> Optional[int]:
         """Removes the piece at the passed position and marks it as captured"""
