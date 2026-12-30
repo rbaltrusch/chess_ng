@@ -4,18 +4,22 @@ Created on Sat Jan 22 14:53:45 2022
 
 @author: richa
 """
-import math
 from typing import Dict, Iterable, List, Tuple
 
 from chess_ng.board import BitBoard, Board
 from chess_ng.interfaces import Piece
+from chess_ng.piece import Pawn
 
 
 def get_hash_values(pieces: List[Piece]) -> Dict[str, int]:
     """Returns a hash value dict that looks up piece representations and returns
     a unique integer.
     """
-    representations = set(piece.representation for piece in pieces)
+    representations = {piece.representation for piece in pieces}
+    # A sparse FEN may not contain any of a pawn's future promotion pieces.
+    for piece in pieces:
+        if isinstance(piece, Pawn):
+            representations.update(symbol + piece.team for symbol in Pawn.PROMOTIONS)
     return {representation: i for i, representation in enumerate(representations, 1)}
 
 
@@ -28,7 +32,8 @@ def compute_hash(board: Board, hash_values: Dict[str, int]) -> int:
     if not hash_values:
         return 0
 
-    exponent = math.ceil(math.log(len(hash_values), 2))
+    # Zero denotes an empty square; piece codes start at one.
+    exponent = len(hash_values).bit_length()
     hash_ = 0
     for y in range(board.size):
         for x in range(board.size):
@@ -53,7 +58,7 @@ def update_hash(
 ) -> int:
     """Updates the Zobrist hash by xor gating. 100 times fasteer than generating new hash"""
     # pylint: disable=invalid-name
-    exponent = math.ceil(math.log(len(hash_values), 2))
+    exponent = len(hash_values).bit_length()
     max_ = 2**exponent - 1
     for x, y in changed_positions:
         counter = y * board.size + x

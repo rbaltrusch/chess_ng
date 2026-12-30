@@ -36,7 +36,7 @@ def move_player_by_cli(game: Game, _: GameParams) -> None:
         try:
             source_square, dest_square = input(
                 "Input a source square to move from "
-                "and a destination square to move to (e.g. 'e2 e4'): "
+                "and a destination square (e.g. 'e2 e4' or 'a7 a8=N'): "
             ).split()
             game.run_player(source_square, dest_square)
             return

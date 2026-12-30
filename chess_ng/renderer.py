@@ -13,6 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 from chess_ng import consts
 from chess_ng.board import Board
 from chess_ng.interfaces import Piece
+from chess_ng.piece import PIECES
 
 ImageDict = Dict[str, Dict[str, Image.Image]]
 Font = Union[ImageFont.FreeTypeFont, ImageFont.ImageFont]
@@ -97,12 +98,8 @@ class ImageRenderer:
 
     @staticmethod
     def _render_piece(piece: Piece, pieces: ImageDict):
-        name = (
-            "queen"
-            if piece.representation.upper().startswith(consts.QUEEN)
-            else piece.__class__.__name__.lower()
-        )
-        return pieces[piece.team][name]
+        piece_type = PIECES.get(piece.representation[0], type(piece))
+        return pieces[piece.team][piece_type.__name__.lower()]
 
     def _render_sides(self, image: Image.Image, board: Board):
         draw = ImageDraw.Draw(image)

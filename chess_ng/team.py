@@ -48,7 +48,7 @@ class Team:
         """Returns moves not resulting in a check of the allied king"""
         valid_moves: List[Tuple[Piece, Move]] = []
         for piece, move in self.compute_all_moves(board):
-            with ReversibleMove(board, piece, move.position, enemy_pieces):
+            with ReversibleMove(board, piece, move, enemy_pieces):
                 if not self.in_check(board, enemy_pieces):
                     valid_moves.append((piece, move))
         valid_moves.sort(key=lambda x: x[1].can_capture, reverse=True)

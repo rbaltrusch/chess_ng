@@ -5,7 +5,7 @@ Created on Mon Feb  8 20:35:48 2021
 @author: Korean_Crimson
 """
 from dataclasses import dataclass
-from typing import Tuple
+from typing import Optional, Tuple, Union
 
 X_POSITIONS = dict(zip(range(8), "abcdefgh"))
 
@@ -16,13 +16,14 @@ class InvalidPositionException(Exception):
 
 @dataclass
 class Move:
-    """Moves class, takes a position that can be moved to and whether it is a capture or not"""
+    """A destination, capture flag and optional promotion piece symbol."""
 
     position: Tuple[int, int]
     can_capture: bool = False
+    promotion: Optional[str] = None
 
     def __hash__(self):
-        return hash(self.position)
+        return hash((self.position, self.promotion))
 
     def __iter__(self):
         # pylint: disable=invalid-name
@@ -31,6 +32,9 @@ class Move:
 
     def __getitem__(self, key: int):
         return self.position[key]
+
+
+MoveTarget = Union[Tuple[int, int], Move]
 
 
 # pylint: disable=invalid-name

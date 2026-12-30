@@ -69,6 +69,12 @@ optional arguments:
 
 To print the help message, run `python -m chess_ng -h`.
 
+To promote a pawn, append `=Q`, `=R`, `=B`, or `=N` to the destination.
+For example, `a7 a8=N` promotes to a knight and `a7 b8=R` captures and
+promotes to a rook. Omitting the suffix still selects a queen.
+The same notation works with `game.run_player("a7", "a8=N")`.
+Minimax considers all four choices as separate moves.
+
 ### Graphical chess board
 
 To render a graphical chess board using the `chess_ng.renderer.ImageRenderer`, the class expects images of size 60x60 in the following tree structure at the root of the repository:

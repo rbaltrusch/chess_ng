@@ -65,6 +65,8 @@ class Piece(Protocol):
 
 # pylint: disable=too-few-public-methods
 class PieceFactory(Protocol):
+    __name__: str
+
     def __call__(
         self, direction: Direction, position: Tuple[int, int], representation: str
     ) -> Piece:

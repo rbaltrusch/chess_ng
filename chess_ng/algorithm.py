@@ -14,11 +14,13 @@ try:
 except ImportError:
     logging.warning("Failed to import numpy")
 
-from chess_ng.board import BitBoard, Board
+from chess_ng.board import Board
+from chess_ng.consts import PAWN
 from chess_ng.hashing import compute_hash
 from chess_ng.interfaces import Piece
 from chess_ng.move import Move
-from chess_ng.piece import King
+from chess_ng.piece import King, Pawn
+from chess_ng.util import MoveTarget
 
 Number = Union[int, float]
 
@@ -36,6 +38,10 @@ class _TeamInterface(Protocol):
         self, board: Board, enemy_pieces: List[Piece]
     ) -> List[Tuple[Piece, Move]]: ...
 
+    def in_check(  # pylint: disable=missing-function-docstring
+        self, board: Board, enemy_pieces: List[Piece]
+    ) -> bool: ...
+
 
 @dataclass
 class ReversibleMove:
@@ -43,61 +49,51 @@ class ReversibleMove:
 
     board: Board
     piece: Piece
-    position: Tuple[int, int]
+    position: MoveTarget
     enemy_pieces: List[Piece]
 
     def __post_init__(self):
-        self.original_position: Tuple[int, int] = None  # type: ignore
-        self.captured_piece: Optional[Piece] = None
-        self._original_bit_representation: int = 0
+        self.original_position = self.piece.position
+        self._was_pawn = False
+        self._capture: Optional[Tuple[int, Piece]] = None
+
+    @property
+    def captured_piece(self) -> Optional[Piece]:
+        """Piece captured by this move, if any."""
+        return self._capture[1] if self._capture else None
 
     def __enter__(self):
         self.original_position = self.piece.position
-
-        if isinstance(self.board, BitBoard):
-            self._original_bit_representation = self.board.bit_representation
-            if not self.board.is_empty_at(self.position) and self.board.is_enemy(
-                self.position, self.piece.team
-            ):
-                index, self.captured_piece = [
-                    (i, x)
-                    for i, x in enumerate(self.enemy_pieces)
-                    if x.position == self.position
-                ][0]
-                self.enemy_pieces.pop(index)
-            self.board[self.position] = self.piece
-            self.piece.position = self.position
-            self.board[self.original_position] = None
-            return self
-
-        self.captured_piece = self.board.move_piece_and_capture(
+        target = self.position.position if isinstance(self.position, Move) else self.position
+        self._was_pawn = self.piece.representation[0] == PAWN
+        self._capture = None
+        if self.board.is_enemy(target, self.piece.team):
+            # Preserve move ordering when sibling branches are searched.
+            self._capture = next(
+                ((i, p) for i, p in enumerate(self.enemy_pieces) if p.position == target),
+                None,
+            )
+        self.board.move_piece_and_capture(
             self.position, self.piece, self.enemy_pieces, log=False
         )
         return self
 
-    def __exit__(self, *_):
-        if isinstance(self.board, BitBoard):
-            self.piece.position = self.original_position
-            self.piece.update(self.board)
-            self.board.bit_representation = self._original_bit_representation
-            if self.captured_piece is not None:
-                self.captured_piece.captured = False
-                self.enemy_pieces.append(self.captured_piece)
-            return
+    def _restore_piece(self, piece: Piece):
+        # Undo promotion before writing the square back into a bitboard.
+        if self._was_pawn and isinstance(piece, Pawn) and piece.promoted:
+            piece.set_promotion(None)
+        self.board.move_piece(piece, self.original_position, log=False)
+        del piece.position_history[-2:]
+        del self.board.move_history[-2:]
 
-        # undo move
-        self.board.move_piece_and_capture(
-            self.original_position, self.piece, self.enemy_pieces, log=False
-        )
-        self.piece.position_history.pop()
-        self.piece.position_history.pop()
-        self.piece.update(self.board)
-        self.board[self.position] = self.captured_piece
-        self.board.move_history.pop()
-        self.board.move_history.pop()
-        if self.captured_piece is not None:
-            self.captured_piece.captured = False
-            self.enemy_pieces.append(self.captured_piece)
+    def __exit__(self, *_):
+        destination = self.piece.position
+        self._restore_piece(self.piece)
+        if self._capture is not None:
+            index, captured = self._capture
+            self.board[destination] = captured
+            captured.captured = False
+            self.enemy_pieces.insert(index, captured)
 
 
 def evaluate_length(board: Board, team: _TeamInterface, enemy: _TeamInterface):
@@ -206,10 +202,18 @@ class Minimax:
             self.board_hashes[hash_] = evaluation
             return evaluation, None
 
+        active, opponent = (team, enemy) if maximizing_player else (enemy, team)
+        moves = active.compute_valid_moves(board, opponent.pieces)
+        if not moves:
+            # A queen promotion can stalemate where an underpromotion wins.
+            if not active.in_check(board, opponent.pieces):
+                return 0, None
+            return (-math.inf if maximizing_player else math.inf), None
+
         if maximizing_player:
             best_move = None
-            for piece, move in team.compute_valid_moves(board, enemy.pieces):
-                with ReversibleMove(board, piece, move.position, enemy.pieces):
+            for piece, move in moves:
+                with ReversibleMove(board, piece, move, enemy.pieces):
                     hash_ = compute_hash(board, self.hash_values)
                     eval_position = self.board_hashes.get(
                         hash_,
@@ -224,8 +228,8 @@ class Minimax:
             return alpha, best_move
 
         min_move = None
-        for piece, move in enemy.compute_valid_moves(board, team.pieces):
-            with ReversibleMove(board, piece, move.position, team.pieces):
+        for piece, move in moves:
+            with ReversibleMove(board, piece, move, team.pieces):
                 hash_ = compute_hash(board, self.hash_values)
                 eval_position = self.board_hashes.get(
                     hash_,
